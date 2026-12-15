@@ -26,13 +26,13 @@ const chatInput = document.getElementById("chat-input");
 const chatMicBtn = document.getElementById("chat-mic-btn");
 const chatSendBtn = document.getElementById("chat-send-btn");
 
-const PRIMARY_CONSTRAINTS = {
-  video: { facingMode: "user" },
+const EXACT_FRONT_CONSTRAINTS = {
+  video: { facingMode: { exact: "user" } },
   audio: false,
 };
 
-const FALLBACK_CONSTRAINTS = {
-  video: true,
+const IDEAL_FRONT_CONSTRAINTS = {
+  video: { facingMode: "user" },
   audio: false,
 };
 
@@ -59,11 +59,15 @@ function hideStatus() {
   statusMessage.textContent = "";
 }
 
-function stopActiveStream() {
-  if (!activeStream) return;
-  for (const track of activeStream.getTracks()) {
+function stopStream(stream) {
+  if (!stream) return;
+  for (const track of stream.getTracks()) {
     track.stop();
   }
+}
+
+function stopActiveStream() {
+  stopStream(activeStream);
   activeStream = null;
 }
 
@@ -90,18 +94,64 @@ function getFallbackMessage(error) {
   }
 }
 
+function isRearCameraTrack(track) {
+  if (!track) return false;
+  const facingMode = track.getSettings?.().facingMode;
+  if (facingMode === "environment") return true;
+  const label = track.label?.toLowerCase() || "";
+  return /\b(back|rear|environment)\b/.test(label);
+}
+
+async function selectFrontCameraByDeviceId(currentStream) {
+  if (!navigator.mediaDevices?.enumerateDevices) {
+    return currentStream;
+  }
+
+  const devices = await navigator.mediaDevices.enumerateDevices();
+  const frontDevice = devices.find(
+    (device) =>
+      device.kind === "videoinput" && /(front|user)/i.test(device.label)
+  );
+  if (!frontDevice) {
+    return currentStream;
+  }
+
+  const currentDeviceId = currentStream
+    .getVideoTracks()[0]
+    ?.getSettings?.().deviceId;
+  if (currentDeviceId === frontDevice.deviceId) {
+    return currentStream;
+  }
+
+  stopStream(currentStream);
+  return navigator.mediaDevices.getUserMedia({
+    video: { deviceId: { exact: frontDevice.deviceId } },
+    audio: false,
+  });
+}
+
 async function requestCameraStream() {
   if (!navigator.mediaDevices?.getUserMedia) {
     throw new Error("MediaDevicesUnavailable");
   }
 
+  stopActiveStream();
+
   try {
-    return await navigator.mediaDevices.getUserMedia(PRIMARY_CONSTRAINTS);
+    return await navigator.mediaDevices.getUserMedia(EXACT_FRONT_CONSTRAINTS);
   } catch (error) {
-    if (error?.name === "OverconstrainedError") {
-      return navigator.mediaDevices.getUserMedia(FALLBACK_CONSTRAINTS);
+    if (error?.name !== "OverconstrainedError") {
+      throw error;
     }
-    throw error;
+
+    const fallbackStream = await navigator.mediaDevices.getUserMedia(
+      IDEAL_FRONT_CONSTRAINTS
+    );
+    const activeTrack = fallbackStream.getVideoTracks()[0];
+    if (isRearCameraTrack(activeTrack)) {
+      return selectFrontCameraByDeviceId(fallbackStream);
+    }
+    return fallbackStream;
   }
 }
 
@@ -150,7 +200,7 @@ function toggleLanguage() {
 }
 
 function openChat() {
-  if (!hasStartedAR) return;
+  if (!hasStartedAR || !chatPanel.hidden) return;
   chatTriggerBtn.hidden = true;
   chatPanel.hidden = false;
   setGalleryVisible(false);
@@ -158,7 +208,7 @@ function openChat() {
   if (chatMessages.children.length === 0) {
     appendChatMessage(
       "assistant",
-      "হ্যালো! আমি জারিফের অ্যাসিস্ট্যান্ট। ওর সম্পর্কে যেকোনো কিছু জানতে জিজ্ঞেস করো!"
+      "আরে হ্যালো! জারিফকে নিয়ে যা জানতে চাও জিজ্ঞেস করো!"
     );
   }
 }

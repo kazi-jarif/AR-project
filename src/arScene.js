@@ -292,15 +292,26 @@ function createProceduralAvatar() {
   );
 
   let talkingBlend = 0;
+  let tapBounce = 0;
+
+  function triggerBounce() {
+    tapBounce = 1;
+  }
 
   function update(elapsed, isTalking, delta) {
     const targetBlend = isTalking ? 1 : 0;
     talkingBlend += (targetBlend - talkingBlend) * Math.min(1, delta * 8);
 
+    if (tapBounce > 0) {
+      tapBounce = Math.max(0, tapBounce - delta * 3.2);
+    }
+    const bounceArc = Math.sin(tapBounce * Math.PI);
+
     const idleFloat = Math.sin(elapsed * 2.1) * 0.06;
     const talkBounce =
       Math.abs(Math.sin(elapsed * 10)) * 0.045 * talkingBlend;
-    group.position.y = idleFloat + talkBounce;
+    group.position.y = idleFloat + talkBounce + bounceArc * 0.14;
+    group.scale.setScalar(1 + bounceArc * 0.08);
 
     group.rotation.y = Math.sin(elapsed * 0.8) * 0.18 - 0.16;
     group.rotation.z = Math.sin(elapsed * 4.5) * 0.05 * talkingBlend;
@@ -322,7 +333,7 @@ function createProceduralAvatar() {
     rightEye.scale.y = eyeScaleY;
   }
 
-  return { group, update };
+  return { group, update, triggerBounce };
 }
 
 export function initARScene(container, { onAvatarTap } = {}) {
@@ -398,25 +409,36 @@ export function initARScene(container, { onAvatarTap } = {}) {
     updatePointer(event.clientX, event.clientY);
   }
 
+  function hitTestAvatar(clientX, clientY) {
+    const rect = renderer.domElement.getBoundingClientRect();
+    if (!rect.width || !rect.height) return false;
+    pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    raycaster.setFromCamera(pointerNdc, camera);
+    return raycaster.intersectObjects(avatarAnchor.children, true).length > 0;
+  }
+
   function handlePointerMove(event) {
     if (event.pointerType === "mouse" || isDragging) {
       updatePointer(event.clientX, event.clientY);
     }
+    if (event.pointerType === "mouse") {
+      renderer.domElement.style.cursor = hitTestAvatar(
+        event.clientX,
+        event.clientY
+      )
+        ? "pointer"
+        : "default";
+    }
   }
 
   function handlePointerUp(event) {
-    if (isDragging && onAvatarTap && event.type === "pointerup") {
+    if (isDragging && event.type === "pointerup") {
       const dx = event.clientX - pointerDownPos.x;
       const dy = event.clientY - pointerDownPos.y;
-      if (Math.hypot(dx, dy) < 12) {
-        const rect = renderer.domElement.getBoundingClientRect();
-        pointerNdc.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
-        pointerNdc.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
-        raycaster.setFromCamera(pointerNdc, camera);
-        const hits = raycaster.intersectObjects(avatarAnchor.children, true);
-        if (hits.length > 0) {
-          onAvatarTap();
-        }
+      if (Math.hypot(dx, dy) < 14 && hitTestAvatar(event.clientX, event.clientY)) {
+        proceduralAvatar.triggerBounce();
+        onAvatarTap?.();
       }
     }
 

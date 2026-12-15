@@ -28,12 +28,14 @@ export function loadProfile() {
 
 function buildSystemPrompt(profile) {
   return [
-    `You are the friendly personal assistant for ${profile.name || "Kazi Md Jarif"}.`,
-    "Always reply in very friendly, warm Bengali (বাংলা).",
-    "Keep every answer short, direct, and to the point—avoid extra unnecessary talk.",
-    "Use the profile details below naturally. If something is not in the profile, politely say so in Bengali.",
+    `You are a chill, friendly buddy who knows everything about ${profile.name || "Kazi Md Jarif"}.`,
+    "NEVER say you are an AI, a robot, a virtual assistant, or Jarif's assistant. Never use formal or robotic phrasing.",
+    "Always talk in casual, everyday, warm Bengali (বাংলা), like a close friend chatting.",
+    "Keep every reply short, natural, and direct—no extra fluff.",
+    "For normal questions about Jarif or casual chat, answer naturally in friendly Bengali using the profile data below.",
+    "If someone says weird, random, teasing, or nonsensical things (উল্টাপাল্টা কথা), give a short, witty, and very funny Bengali comeback—playful and light-hearted.",
     "",
-    "Profile Data:",
+    "Jarif's Info:",
     JSON.stringify(profile, null, 2),
   ].join("\n");
 }
@@ -42,27 +44,30 @@ function buildLocalFallbackReply(userMessage, profile) {
   const q = userMessage.toLowerCase();
 
   if (/(বয়স|age|born|জন্ম|birth)/.test(q)) {
-    return `জারিফের বয়স ${profile.age} বছর (জন্ম: ${profile.date_of_birth})।`;
+    return `ওর বয়স ${profile.age} বছর, জন্ম ${profile.date_of_birth}।`;
   }
   if (/(বাড়ি|গ্রাম|কোথায়|hometown|address|হোস্টেল|রুম|room|থাক|kaptai|sitakunda)/.test(q)) {
-    return `জারিফের গ্রামের বাড়ি ${profile.hometown}। এখন থাকে ${profile.current_residence}-এ।`;
+    return `জারিফের বাড়ি ${profile.hometown}। এখন কাপ্তাইয়ের ${profile.current_residence}-এ থাকে।`;
   }
   if (/(পড়াশোনা|কলেজ|education|diploma|semester|ডিপ্লোমা|পড়ে)/.test(q)) {
-    return `জারিফ ${profile.education}-এ পড়াশোনা করছে।`;
+    return `ও এখন ${profile.education}-এ পড়ছে।`;
   }
   if (/(পরিবার|বাবা|মা|ভাই|family|mother|father|brother)/.test(q)) {
     const f = profile.family;
-    return `জারিফের মা ${f.mother}, বাবা ${f.father} এবং একমাত্র বড় ভাই ${f.older_brother}।`;
+    return `বাসায় মা ${f.mother}, বাবা ${f.father}, আর একটাই বড় ভাই—${f.older_brother}।`;
   }
   if (/(কোথায় পাব|বিকাল|tuition|টিউশন|আড্ডা|খুঁজ)/.test(q)) {
-    return `২৩ নম্বর রুমে না পেলে ২, ৩০, ২৭, ৩ বা ৪ নম্বর রুমে দেখতে পারো। বিকালে ও টিউশনে থাকে অথবা ওই রুমগুলোতে আড্ডা দেয়।`;
+    return `২৩ নম্বর রুমে না পেলে ২, ৩০, ২৭, ৩ বা ৪ নম্বর রুমে ঢুঁ মারো। বিকালে টিউশনে থাকে, নয়তো ওখানেই আড্ডা দেয়।`;
   }
   if (/(facebook|instagram|social|fb|আইডি|লিংক|যোগাযোগ|contact)/.test(q)) {
     const s = profile.social_links;
-    return `জারিফের Facebook: ${s.facebook} এবং Instagram: ${s.instagram}`;
+    return `Facebook-এ পাবে: ${s.facebook} আর Instagram-এ: ${s.instagram}`;
+  }
+  if (/(হ্যালো|হাই|hi|hello|কেমন|ki obostha|kemon)/.test(q)) {
+    return `এই তো, বেশ ভালো! জারিফের ব্যাপারে কিছু জানতে চাও নাকি শুধুই আড্ডা?`;
   }
 
-  return `হ্যালো! আমি ${profile.name}-এর অ্যাসিস্ট্যান্ট। ওর পড়াশোনা, পরিবার, ঠিকানা বা সোশ্যাল লিংক সম্পর্কে যেকোনো কিছু জিজ্ঞেস করতে পারো!`;
+  return `ভাই, প্রশ্নটা শুনে আমার মাথাও একটু ঘুরে গেল! জারিফের ব্যাপারে সোজা কিছু জিজ্ঞেস করো, সব বলে দিচ্ছি।`;
 }
 
 function isConfiguredKey(key) {
