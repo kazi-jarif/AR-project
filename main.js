@@ -15,10 +15,10 @@ const startOverlay = document.getElementById("start-overlay");
 const startButton = document.getElementById("start-ar-btn");
 const statusMessage = document.getElementById("status-message");
 
+const chatTriggerBtn = document.getElementById("chat-trigger-btn");
 const chatPanel = document.getElementById("chat-panel");
-const chatHeader = chatPanel.querySelector(".chat-header");
 const langToggleBtn = document.getElementById("lang-toggle-btn");
-const chatToggleBtn = document.getElementById("chat-toggle-btn");
+const chatCloseBtn = document.getElementById("chat-close-btn");
 const chatMessages = document.getElementById("chat-messages");
 const chatTyping = document.getElementById("chat-typing");
 const chatForm = document.getElementById("chat-form");
@@ -27,7 +27,7 @@ const chatMicBtn = document.getElementById("chat-mic-btn");
 const chatSendBtn = document.getElementById("chat-send-btn");
 
 const PRIMARY_CONSTRAINTS = {
-  video: { facingMode: "environment" },
+  video: { facingMode: "user" },
   audio: false,
 };
 
@@ -37,6 +37,7 @@ const FALLBACK_CONSTRAINTS = {
 };
 
 let activeStream = null;
+let hasStartedAR = false;
 let isSending = false;
 let voiceLang = "en-US";
 let talkingTimeoutId = null;
@@ -136,8 +137,7 @@ function pulseRobotTalking(durationMs = 2200) {
   }, durationMs);
 }
 
-function toggleLanguage(event) {
-  event.stopPropagation();
+function toggleLanguage() {
   voiceLang = voiceLang === "en-US" ? "bn-BD" : "en-US";
   const isBengali = voiceLang === "bn-BD";
   langToggleBtn.textContent = isBengali ? "BN" : "EN";
@@ -149,21 +149,24 @@ function toggleLanguage(event) {
   );
 }
 
-function setChatExpanded(expanded) {
-  chatPanel.classList.toggle("is-minimized", !expanded);
-  chatToggleBtn.textContent = expanded ? "–" : "+";
-  chatToggleBtn.setAttribute("aria-expanded", String(expanded));
-  chatToggleBtn.setAttribute(
-    "aria-label",
-    expanded ? "Minimize chat" : "Open chat"
-  );
-  setGalleryVisible(!expanded);
+function openChat() {
+  if (!hasStartedAR) return;
+  chatTriggerBtn.hidden = true;
+  chatPanel.hidden = false;
+  setGalleryVisible(false);
+
+  if (chatMessages.children.length === 0) {
+    appendChatMessage(
+      "assistant",
+      "হ্যালো! আমি জারিফের অ্যাসিস্ট্যান্ট। ওর সম্পর্কে যেকোনো কিছু জানতে জিজ্ঞেস করো!"
+    );
+  }
 }
 
-function toggleChatPanel(event) {
-  event?.stopPropagation();
-  const isMinimized = chatPanel.classList.contains("is-minimized");
-  setChatExpanded(isMinimized);
+function closeChat() {
+  chatPanel.hidden = true;
+  chatTriggerBtn.hidden = false;
+  setGalleryVisible(true);
 }
 
 async function submitChatMessage(rawText) {
@@ -236,17 +239,12 @@ function setupVoiceInput() {
 
 async function startARExperience() {
   startButton.disabled = true;
+  hasStartedAR = true;
   hideOverlay();
   hideStatus();
 
-  chatPanel.hidden = false;
-  setChatExpanded(false);
-  if (chatMessages.children.length === 0) {
-    appendChatMessage(
-      "assistant",
-      "হ্যালো! আমি জারিফের অ্যাসিস্ট্যান্ট। ওর সম্পর্কে যেকোনো কিছু জানতে জিজ্ঞেস করো!"
-    );
-  }
+  chatTriggerBtn.hidden = false;
+  setGalleryVisible(true);
 
   try {
     const stream = await requestCameraStream();
@@ -257,17 +255,15 @@ async function startARExperience() {
 }
 
 function init() {
-  const arScene = initARScene(arViewport);
+  const arScene = initARScene(arViewport, {
+    onAvatarTap: openChat,
+  });
   setupVoiceInput();
 
   startButton.addEventListener("click", startARExperience);
+  chatTriggerBtn.addEventListener("click", openChat);
+  chatCloseBtn.addEventListener("click", closeChat);
   langToggleBtn.addEventListener("click", toggleLanguage);
-  chatToggleBtn.addEventListener("click", toggleChatPanel);
-  chatHeader.addEventListener("click", () => {
-    if (chatPanel.classList.contains("is-minimized")) {
-      setChatExpanded(true);
-    }
-  });
   chatForm.addEventListener("submit", handleChatSubmit);
 
   window.addEventListener("pagehide", () => {

@@ -35,9 +35,33 @@
         hidden
       ></p>
 
+      <button
+        id="chat-trigger-btn"
+        class="chat-trigger-btn"
+        type="button"
+        aria-label="Open chat to know about Jarif"
+        hidden
+      >
+        <svg
+          class="chat-trigger-icon"
+          viewBox="0 0 24 24"
+          width="20"
+          height="20"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2.2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+        </svg>
+        <span>Chat • Know about Jarif</span>
+      </button>
+
       <section
         id="chat-panel"
-        class="chat-panel is-minimized"
+        class="chat-panel"
         aria-label="Know about Jarif"
         hidden
       >
@@ -57,13 +81,12 @@
               EN
             </button>
             <button
-              id="chat-toggle-btn"
+              id="chat-close-btn"
               class="chat-icon-btn"
               type="button"
-              aria-expanded="false"
-              aria-label="Open chat"
+              aria-label="Close chat"
             >
-              +
+              ✕
             </button>
           </div>
         </header>

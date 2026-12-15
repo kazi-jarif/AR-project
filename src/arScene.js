@@ -325,7 +325,7 @@ function createProceduralAvatar() {
   return { group, update };
 }
 
-export function initARScene(container) {
+export function initARScene(container, { onAvatarTap } = {}) {
   const scene = new THREE.Scene();
 
   const camera = new THREE.PerspectiveCamera(
@@ -377,8 +377,11 @@ export function initARScene(container) {
     avatarAnchor.add(currentAvatarObject);
   }
 
+  const raycaster = new THREE.Raycaster();
+  const pointerNdc = new THREE.Vector2();
   const pointerTarget = { x: 0, y: 0 };
   const pointerCurrent = { x: 0, y: 0 };
+  const pointerDownPos = { x: 0, y: 0 };
   let isDragging = false;
 
   function updatePointer(clientX, clientY) {
@@ -390,6 +393,8 @@ export function initARScene(container) {
 
   function handlePointerDown(event) {
     isDragging = true;
+    pointerDownPos.x = event.clientX;
+    pointerDownPos.y = event.clientY;
     updatePointer(event.clientX, event.clientY);
   }
 
@@ -399,7 +404,22 @@ export function initARScene(container) {
     }
   }
 
-  function handlePointerUp() {
+  function handlePointerUp(event) {
+    if (isDragging && onAvatarTap && event.type === "pointerup") {
+      const dx = event.clientX - pointerDownPos.x;
+      const dy = event.clientY - pointerDownPos.y;
+      if (Math.hypot(dx, dy) < 12) {
+        const rect = renderer.domElement.getBoundingClientRect();
+        pointerNdc.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+        pointerNdc.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+        raycaster.setFromCamera(pointerNdc, camera);
+        const hits = raycaster.intersectObjects(avatarAnchor.children, true);
+        if (hits.length > 0) {
+          onAvatarTap();
+        }
+      }
+    }
+
     isDragging = false;
     pointerTarget.x = 0;
     pointerTarget.y = 0;
