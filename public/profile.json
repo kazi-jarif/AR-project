@@ -1,0 +1,19 @@
+{
+  "name": "Kazi Md Jarif",
+  "age": 19,
+  "date_of_birth": "24 April 2007",
+  "hometown": "Sitakunda, Chittagong",
+  "current_residence": "Swedish Hostel, Room 23, Kaptai, Rangamati",
+  "education": "Diploma in Computer Science and Technology (6th Semester)",
+  "family": {
+    "mother": "Sheikh Bibi Aysha",
+    "father": "Kazi Enamul Bari",
+    "older_brother": "Kazi Md Jawad (only sibling)"
+  },
+  "appearance_and_personality": "Slightly dusky/dark complexion, very friendly behavior",
+  "hangout_and_schedule": "If not in Room 23, check Rooms 2, 30, 27, 3, or 4. In the afternoon, either at tuition or hanging out in one of those rooms.",
+  "social_links": {
+    "facebook": "https://www.facebook.com/Jarif.Black",
+    "instagram": "https://www.instagram.com/annoying_jarif/"
+  }
+}
