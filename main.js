@@ -42,7 +42,15 @@ let isSending = false;
 let voiceLang = "en-US";
 let talkingTimeoutId = null;
 let speechRecognizer = null;
+const MAX_SESSION_MESSAGES = 20;
 const chatHistory = [];
+
+function pushToSessionMemory(role, text) {
+  chatHistory.push({ role, text });
+  if (chatHistory.length > MAX_SESSION_MESSAGES) {
+    chatHistory.splice(0, chatHistory.length - MAX_SESSION_MESSAGES);
+  }
+}
 
 function hideOverlay() {
   startOverlay.classList.add("is-hidden");
@@ -230,7 +238,7 @@ async function submitChatMessage(rawText) {
   chatInput.value = "";
 
   appendChatMessage("user", message);
-  chatHistory.push({ role: "user", text: message });
+  pushToSessionMemory("user", message);
 
   chatTyping.hidden = false;
   chatMessages.scrollTop = chatMessages.scrollHeight;
@@ -240,7 +248,7 @@ async function submitChatMessage(rawText) {
     const reply = await askAssistant(message, chatHistory);
     chatTyping.hidden = true;
     appendChatMessage("assistant", reply);
-    chatHistory.push({ role: "assistant", text: reply });
+    pushToSessionMemory("assistant", reply);
     pulseRobotTalking(2200);
   } catch {
     chatTyping.hidden = true;
