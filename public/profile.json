@@ -1,17 +1,17 @@
 {
-  "name": "Kazi Md Jarif",
-  "age": 19,
-  "date_of_birth": "24 April 2007",
-  "hometown": "Sitakunda, Chittagong",
-  "current_residence": "Swedish Hostel, Room 23, Kaptai, Rangamati",
-  "education": "Diploma in Computer Science and Technology (6th Semester)",
-  "family": {
-    "mother": "Sheikh Bibi Aysha",
-    "father": "Kazi Enamul Bari",
-    "older_brother": "Kazi Md Jawad (only sibling)"
+  "নাম": "কাজী মো. জারিফ",
+  "ডাকনাম": "জারিফ",
+  "বয়স": "১৯ বছর (জন্ম: ২৪ এপ্রিল ২০০৭)",
+  "গ্রামের_বাড়ি": "সীতাকুণ্ড, চট্টগ্রাম",
+  "বর্তমান_ঠিকানা": "সুইডিশ হোস্টেল, রুম নং ২৩, কাপ্তাই, রাঙামাটি",
+  "পড়াশোনা": "ডিপ্লোমা ইন কম্পিউটার সায়েন্স অ্যান্ড টেকনোলজি (৬ষ্ঠ সেমিস্টার)",
+  "পরিবার": {
+    "মা": "শেখ বিবি আয়েশা",
+    "বাবা": "কাজী এনামুল বারী",
+    "বড়_ভাই": "কাজী মো. জাওয়াদ (একমাত্র ভাই)"
   },
-  "appearance_and_personality": "Slightly dusky/dark complexion, very friendly behavior",
-  "hangout_and_schedule": "If not in Room 23, check Rooms 2, 30, 27, 3, or 4. In the afternoon, either at tuition or hanging out in one of those rooms.",
+  "চেহারা_ও_স্বভাব": "গায়ের রঙ একটু শ্যামলা, স্বভাব খুব ফ্রেন্ডলি আর মিশুক",
+  "রুমে_না_থাকলে_কোথায়_পাওয়া_যাবে": "২, ৩০, ২৭, ৩ অথবা ৪ নম্বর রুমে। বিকালে আসলে টিউশনে থাকে, না হয় ওই রুমগুলোতেই আড্ডা দেয়।",
   "social_links": {
     "facebook": "https://www.facebook.com/Jarif.Black",
     "instagram": "https://www.instagram.com/annoying_jarif/"

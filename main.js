@@ -11,11 +11,13 @@ import {
 
 const arViewport = document.getElementById("ar-viewport");
 const cameraFeed = document.getElementById("camera-feed");
-const startOverlay = document.getElementById("start-overlay");
-const startButton = document.getElementById("start-ar-btn");
 const statusMessage = document.getElementById("status-message");
 
-const chatTriggerBtn = document.getElementById("chat-trigger-btn");
+const quickChatWidget = document.getElementById("quick-chat-widget");
+const quickChatHeader = document.getElementById("quick-chat-header");
+const quickChatForm = document.getElementById("quick-chat-form");
+const quickChatInput = document.getElementById("quick-chat-input");
+
 const chatPanel = document.getElementById("chat-panel");
 const langToggleBtn = document.getElementById("lang-toggle-btn");
 const chatCloseBtn = document.getElementById("chat-close-btn");
@@ -36,25 +38,20 @@ const IDEAL_FRONT_CONSTRAINTS = {
   audio: false,
 };
 
+const MAX_SESSION_MESSAGES = 20;
+const chatHistory = [];
+
 let activeStream = null;
-let hasStartedAR = false;
 let isSending = false;
 let voiceLang = "en-US";
 let talkingTimeoutId = null;
 let speechRecognizer = null;
-const MAX_SESSION_MESSAGES = 20;
-const chatHistory = [];
 
 function pushToSessionMemory(role, text) {
   chatHistory.push({ role, text });
   if (chatHistory.length > MAX_SESSION_MESSAGES) {
     chatHistory.splice(0, chatHistory.length - MAX_SESSION_MESSAGES);
   }
-}
-
-function hideOverlay() {
-  startOverlay.classList.add("is-hidden");
-  startOverlay.setAttribute("aria-hidden", "true");
 }
 
 function showStatus(message) {
@@ -163,12 +160,43 @@ async function requestCameraStream() {
   }
 }
 
+function retryVideoPlayOnFirstGesture() {
+  const resume = async () => {
+    document.removeEventListener("pointerdown", resume);
+    document.removeEventListener("touchstart", resume);
+    try {
+      await cameraFeed.play();
+      cameraFeed.classList.add("is-active");
+    } catch {
+      // Ignore if still blocked
+    }
+  };
+
+  document.addEventListener("pointerdown", resume, { once: true });
+  document.addEventListener("touchstart", resume, { once: true });
+}
+
 async function attachCameraStream(stream) {
   stopActiveStream();
   activeStream = stream;
   cameraFeed.srcObject = stream;
-  await cameraFeed.play();
-  cameraFeed.classList.add("is-active");
+
+  try {
+    await cameraFeed.play();
+    cameraFeed.classList.add("is-active");
+  } catch {
+    retryVideoPlayOnFirstGesture();
+  }
+}
+
+async function startFrontCamera() {
+  hideStatus();
+  try {
+    const stream = await requestCameraStream();
+    await attachCameraStream(stream);
+  } catch (error) {
+    showStatus(getFallbackMessage(error));
+  }
 }
 
 function appendChatMessage(role, text) {
@@ -207,9 +235,16 @@ function toggleLanguage() {
   );
 }
 
-function openChat() {
-  if (!hasStartedAR || !chatPanel.hidden) return;
-  chatTriggerBtn.hidden = true;
+function openChat({ focusInput = true } = {}) {
+  if (!chatPanel.hidden) return;
+
+  const draft = quickChatInput.value;
+  if (draft && !chatInput.value) {
+    chatInput.value = draft;
+    quickChatInput.value = "";
+  }
+
+  quickChatWidget.hidden = true;
   chatPanel.hidden = false;
   setGalleryVisible(false);
 
@@ -219,11 +254,15 @@ function openChat() {
       "আরে হ্যালো! জারিফকে নিয়ে যা জানতে চাও জিজ্ঞেস করো!"
     );
   }
+
+  if (focusInput) {
+    chatInput.focus();
+  }
 }
 
 function closeChat() {
   chatPanel.hidden = true;
-  chatTriggerBtn.hidden = false;
+  quickChatWidget.hidden = false;
   setGalleryVisible(true);
 }
 
@@ -254,12 +293,22 @@ async function submitChatMessage(rawText) {
     chatTyping.hidden = true;
     appendChatMessage(
       "assistant",
-      "দুঃখিত, এই মুহূর্তে উত্তর দিতে পারছি না। একটু পরে আবার চেষ্টা করো!"
+      "নেটওয়ার্কে একটু সমস্যা হচ্ছে, একটু পর আবার মেসেজ দাও!"
     );
     setTalking(false);
   } finally {
     isSending = false;
     chatSendBtn.disabled = false;
+  }
+}
+
+function handleQuickChatSubmit(event) {
+  event.preventDefault();
+  const message = quickChatInput.value.trim();
+  quickChatInput.value = "";
+  openChat({ focusInput: !message });
+  if (message) {
+    submitChatMessage(message);
   }
 }
 
@@ -295,31 +344,39 @@ function setupVoiceInput() {
   });
 }
 
-async function startARExperience() {
-  startButton.disabled = true;
-  hasStartedAR = true;
-  hideOverlay();
-  hideStatus();
+function setupKeyboardViewportOffset() {
+  if (!window.visualViewport) return;
 
-  chatTriggerBtn.hidden = false;
-  setGalleryVisible(true);
+  const updateOffset = () => {
+    const offset = Math.max(
+      0,
+      window.innerHeight -
+        window.visualViewport.height -
+        window.visualViewport.offsetTop
+    );
+    document.documentElement.style.setProperty(
+      "--keyboard-offset",
+      `${offset}px`
+    );
+  };
 
-  try {
-    const stream = await requestCameraStream();
-    await attachCameraStream(stream);
-  } catch (error) {
-    showStatus(getFallbackMessage(error));
-  }
+  window.visualViewport.addEventListener("resize", updateOffset);
+  window.visualViewport.addEventListener("scroll", updateOffset);
 }
 
 function init() {
   const arScene = initARScene(arViewport, {
-    onAvatarTap: openChat,
+    onAvatarTap: () => openChat({ focusInput: true }),
   });
+  setGalleryVisible(true);
   setupVoiceInput();
+  setupKeyboardViewportOffset();
+  startFrontCamera();
 
-  startButton.addEventListener("click", startARExperience);
-  chatTriggerBtn.addEventListener("click", openChat);
+  quickChatHeader.addEventListener("click", () =>
+    openChat({ focusInput: true })
+  );
+  quickChatForm.addEventListener("submit", handleQuickChatSubmit);
   chatCloseBtn.addEventListener("click", closeChat);
   langToggleBtn.addEventListener("click", toggleLanguage);
   chatForm.addEventListener("submit", handleChatSubmit);

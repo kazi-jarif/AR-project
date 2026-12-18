@@ -7,7 +7,7 @@
       content="width=device-width, initial-scale=1.0, viewport-fit=cover"
     />
     <meta name="theme-color" content="#06080f" />
-    <title>WebAR Experience</title>
+    <title>Know about Jarif</title>
     <link rel="stylesheet" href="./style.css" />
   </head>
   <body>
@@ -20,13 +20,6 @@
         muted
       ></video>
 
-      <div id="start-overlay" class="start-overlay">
-        <button id="start-ar-btn" class="start-button" type="button">
-          <span class="start-button-dot" aria-hidden="true"></span>
-          <span>Start AR Experience</span>
-        </button>
-      </div>
-
       <p
         id="status-message"
         class="status-message"
@@ -35,29 +28,52 @@
         hidden
       ></p>
 
-      <button
-        id="chat-trigger-btn"
-        class="chat-trigger-btn"
-        type="button"
-        aria-label="Open chat to know about Jarif"
-        hidden
+      <div
+        id="quick-chat-widget"
+        class="quick-chat-widget"
+        aria-label="Quick chat with Jarif"
       >
-        <svg
-          class="chat-trigger-icon"
-          viewBox="0 0 24 24"
-          width="20"
-          height="20"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2.2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
+        <button
+          id="quick-chat-header"
+          class="quick-chat-header"
+          type="button"
+          aria-label="Open full chat to know about Jarif"
         >
-          <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
-        </svg>
-        <span>Chat • Know about Jarif</span>
-      </button>
+          <svg
+            class="quick-chat-icon"
+            viewBox="0 0 24 24"
+            width="18"
+            height="18"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+          </svg>
+          <span>Chat • Know about Jarif</span>
+        </button>
+
+        <form id="quick-chat-form" class="quick-chat-form">
+          <input
+            id="quick-chat-input"
+            class="quick-chat-input"
+            type="text"
+            placeholder="জারিফকে নিয়ে কিছু জিজ্ঞেস করো..."
+            autocomplete="off"
+            maxlength="300"
+          />
+          <button
+            id="quick-chat-send-btn"
+            class="quick-chat-send-btn"
+            type="submit"
+          >
+            Send
+          </button>
+        </form>
+      </div>
 
       <section
         id="chat-panel"
@@ -104,7 +120,7 @@
               id="chat-input"
               class="chat-input"
               type="text"
-              placeholder="Ask anything about me..."
+              placeholder="জারিফকে নিয়ে কিছু জিজ্ঞেস করো..."
               autocomplete="off"
               maxlength="300"
             />
