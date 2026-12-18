@@ -1,9 +1,9 @@
+const GROQ_MODEL = "llama-3.3-70b-versatile";
+const GROQ_ENDPOINT = "https://api.groq.com/openai/v1/chat/completions";
+
 const GEMINI_MODEL = "gemini-2.5-flash";
 const AI_STUDIO_ENDPOINT = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
 const VERTEX_EXPRESS_ENDPOINT = `https://aiplatform.googleapis.com/v1/publishers/google/models/${GEMINI_MODEL}:generateContent`;
-
-const GROQ_MODEL = "llama-3.3-70b-versatile";
-const GROQ_ENDPOINT = "https://api.groq.com/openai/v1/chat/completions";
 
 const MAX_MEMORY_MESSAGES = 20;
 
@@ -17,15 +17,9 @@ function isConfiguredKey(key) {
   return !/^your_.*key.*_here$/i.test(trimmed);
 }
 
-function getGeminiKeys() {
-  return [
-    process.env.VITE_GEMINI_API_KEY,
-    process.env.VITE_GEMINI_API_KEY_2,
-    process.env.VITE_GEMINI_API_KEY_3,
-    process.env.VITE_GEMINI_API_KEY_4,
-    process.env.VITE_GEMINI_API_KEY_5,
-  ]
-    .map((key) => key?.trim())
+function readConfiguredKeys(envNames) {
+  return envNames
+    .map((name) => process.env[name]?.trim())
     .filter((key) => isConfiguredKey(key));
 }
 
@@ -50,11 +44,77 @@ function buildSystemPrompt(profile = {}) {
   ].join("\n");
 }
 
+function getPriorHistory(history, currentMessage) {
+  if (!Array.isArray(history) || history.length === 0) return [];
+  const last = history[history.length - 1];
+  const lastText = (last?.text ?? last?.content ?? "").trim();
+  const trimmedHistory =
+    last?.role === "user" && lastText === currentMessage
+      ? history.slice(0, -1)
+      : history;
+
+  return trimmedHistory.slice(-MAX_MEMORY_MESSAGES);
+}
+
+async function callGroq({ apiKey, systemPrompt, message, history }) {
+  const normalizedHistory = getPriorHistory(history, message)
+    .map((item) => {
+      const text = (item?.text ?? item?.content ?? "").trim();
+      if (!text) return null;
+      const role =
+        item?.role === "model" || item?.role === "assistant"
+          ? "assistant"
+          : "user";
+      return { role, content: text };
+    })
+    .filter(Boolean);
+
+  const response = await fetch(GROQ_ENDPOINT, {
+    method: "POST",
+    headers: {
+      ...JSON_HEADERS,
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify({
+      model: GROQ_MODEL,
+      messages: [
+        { role: "system", content: systemPrompt },
+        ...normalizedHistory,
+        { role: "user", content: message },
+      ],
+      temperature: 0.7,
+      max_tokens: 250,
+    }),
+  });
+
+  if (!response.ok) {
+    const body = await response.text().catch(() => "");
+    const err = new Error(body || `HTTP ${response.status}`);
+    err.status = response.status;
+    throw err;
+  }
+
+  const data = await response.json();
+  const text = data?.choices?.[0]?.message?.content?.trim();
+  if (!text) {
+    throw new Error("Empty response from Groq");
+  }
+
+  return text;
+}
+
 async function callGemini({ apiKey, systemPrompt, message, history }) {
-  const recentHistory = history.slice(-MAX_MEMORY_MESSAGES).map((item) => ({
-    role: item.role === "assistant" ? "model" : "user",
-    parts: [{ text: item.text }],
-  }));
+  const normalizedHistory = getPriorHistory(history, message)
+    .map((item) => {
+      const text = (item?.text ?? item?.content ?? "").trim();
+      if (!text) return null;
+      const role =
+        item?.role === "assistant" || item?.role === "model"
+          ? "model"
+          : "user";
+      return { role, parts: [{ text }] };
+    })
+    .filter(Boolean);
 
   const endpoint = getGeminiEndpoint(apiKey);
   const response = await fetch(`${endpoint}?key=${encodeURIComponent(apiKey)}`, {
@@ -63,7 +123,7 @@ async function callGemini({ apiKey, systemPrompt, message, history }) {
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: systemPrompt }] },
       contents: [
-        ...recentHistory,
+        ...normalizedHistory,
         { role: "user", parts: [{ text: message }] },
       ],
       generationConfig: {
@@ -89,44 +149,30 @@ async function callGemini({ apiKey, systemPrompt, message, history }) {
   return text;
 }
 
-async function callGroq({ apiKey, systemPrompt, message, history }) {
-  const recentHistory = history.slice(-MAX_MEMORY_MESSAGES).map((item) => ({
-    role: item.role === "assistant" ? "assistant" : "user",
-    content: item.text,
-  }));
+function buildProviderQueue() {
+  const groqKeys = readConfiguredKeys([
+    "GROQ_API_KEY",
+    "GROQ_API_KEY_2",
+    "GROQ_API_KEY_3",
+  ]);
+  const geminiKeys = readConfiguredKeys([
+    "GEMINI_API_KEY",
+    "GEMINI_API_KEY_2",
+    "GEMINI_API_KEY_3",
+  ]);
 
-  const response = await fetch(GROQ_ENDPOINT, {
-    method: "POST",
-    headers: {
-      ...JSON_HEADERS,
-      Authorization: `Bearer ${apiKey}`,
-    },
-    body: JSON.stringify({
-      model: GROQ_MODEL,
-      messages: [
-        { role: "system", content: systemPrompt },
-        ...recentHistory,
-        { role: "user", content: message },
-      ],
-      temperature: 0.7,
-      max_tokens: 250,
-    }),
-  });
-
-  if (!response.ok) {
-    const body = await response.text().catch(() => "");
-    const err = new Error(body || `HTTP ${response.status}`);
-    err.status = response.status;
-    throw err;
-  }
-
-  const data = await response.json();
-  const text = data?.choices?.[0]?.message?.content?.trim();
-  if (!text) {
-    throw new Error("Empty response from Groq");
-  }
-
-  return text;
+  return [
+    ...groqKeys.map((apiKey, index) => ({
+      name: `Groq #${index + 1}`,
+      apiKey,
+      request: callGroq,
+    })),
+    ...geminiKeys.map((apiKey, index) => ({
+      name: `Gemini #${index + 1}`,
+      apiKey,
+      request: callGemini,
+    })),
+  ];
 }
 
 export async function handler(event) {
@@ -151,9 +197,8 @@ export async function handler(event) {
 
   const message = parsed.message?.trim();
   const history = Array.isArray(parsed.history) ? parsed.history : [];
-  const profile = parsed.profile && typeof parsed.profile === "object"
-    ? parsed.profile
-    : {};
+  const profile =
+    parsed.profile && typeof parsed.profile === "object" ? parsed.profile : {};
 
   if (!message) {
     return {
@@ -164,14 +209,13 @@ export async function handler(event) {
   }
 
   const systemPrompt = buildSystemPrompt(profile);
-  const failures = [];
+  const providers = buildProviderQueue();
+  const details = [];
 
-  const geminiKeys = getGeminiKeys();
-  for (let i = 0; i < geminiKeys.length; i++) {
-    const apiKey = geminiKeys[i];
+  for (const provider of providers) {
     try {
-      const reply = await callGemini({
-        apiKey,
+      const reply = await provider.request({
+        apiKey: provider.apiKey,
         systemPrompt,
         message,
         history,
@@ -179,42 +223,19 @@ export async function handler(event) {
       return {
         statusCode: 200,
         headers: JSON_HEADERS,
-        body: JSON.stringify({ reply }),
+        body: JSON.stringify({ reply, provider: provider.name }),
       };
     } catch (error) {
-      failures.push({
-        provider: `Gemini #${i + 1}`,
+      details.push({
+        provider: provider.name,
         status: error.status || 500,
         message: error.message || "Unknown error",
       });
     }
   }
 
-  const groqKey = process.env.VITE_GROQ_API_KEY?.trim();
-  if (isConfiguredKey(groqKey)) {
-    try {
-      const reply = await callGroq({
-        apiKey: groqKey,
-        systemPrompt,
-        message,
-        history,
-      });
-      return {
-        statusCode: 200,
-        headers: JSON_HEADERS,
-        body: JSON.stringify({ reply }),
-      };
-    } catch (error) {
-      failures.push({
-        provider: "Groq",
-        status: error.status || 500,
-        message: error.message || "Unknown error",
-      });
-    }
-  }
-
-  if (failures.length === 0) {
-    failures.push({
+  if (details.length === 0) {
+    details.push({
       provider: "Config",
       status: 500,
       message: "No configured API keys found in environment variables.",
@@ -225,8 +246,8 @@ export async function handler(event) {
     statusCode: 502,
     headers: JSON_HEADERS,
     body: JSON.stringify({
-      error: "All AI providers failed",
-      details: failures,
+      error: "All providers failed",
+      details,
     }),
   };
 }
