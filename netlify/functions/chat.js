@@ -1,5 +1,5 @@
-const GROQ_MODEL = "llama-3.3-70b-versatile";
-const GROQ_ENDPOINT = "https://api.groq.com/openai/v1/chat/completions";
+const GROQ_MODELS_ENDPOINT = "https://api.groq.com/openai/v1/models";
+const GROQ_CHAT_ENDPOINT = "https://api.groq.com/openai/v1/chat/completions";
 
 const GEMINI_MODEL = "gemini-2.5-flash";
 const AI_STUDIO_ENDPOINT = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
@@ -7,9 +7,32 @@ const VERTEX_EXPRESS_ENDPOINT = `https://aiplatform.googleapis.com/v1/publishers
 
 const MAX_MEMORY_MESSAGES = 20;
 
+const EXCLUDED_MODEL_PATTERNS = [
+  "whisper",
+  "tts",
+  "guard",
+  "safeguard",
+  "playai",
+  "orpheus",
+  "embed",
+  "vision-preview",
+];
+
+const MODEL_PRIORITY_PATTERNS = [
+  "llama-4",
+  "llama-3.3",
+  "llama-3.1-8b-instant",
+  "qwen",
+  "gemma",
+  "gpt-oss",
+  "deepseek",
+];
+
 const JSON_HEADERS = {
   "Content-Type": "application/json",
 };
+
+let cachedGroqModels = null;
 
 function isConfiguredKey(key) {
   const trimmed = key?.trim();
@@ -21,12 +44,6 @@ function readConfiguredKeys(envNames) {
   return envNames
     .map((name) => process.env[name]?.trim())
     .filter((key) => isConfiguredKey(key));
-}
-
-function getGeminiEndpoint(apiKey) {
-  return apiKey.startsWith("AQ.")
-    ? VERTEX_EXPRESS_ENDPOINT
-    : AI_STUDIO_ENDPOINT;
 }
 
 function buildSystemPrompt(profile = {}) {
@@ -56,7 +73,60 @@ function getPriorHistory(history, currentMessage) {
   return trimmedHistory.slice(-MAX_MEMORY_MESSAGES);
 }
 
-async function callGroq({ apiKey, systemPrompt, message, history }) {
+function stripThinkTags(text) {
+  return text.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+}
+
+function getModelPriority(modelId) {
+  const lower = modelId.toLowerCase();
+  const idx = MODEL_PRIORITY_PATTERNS.findIndex((pattern) =>
+    lower.includes(pattern)
+  );
+  return idx === -1 ? MODEL_PRIORITY_PATTERNS.length : idx;
+}
+
+function isChatModel(modelId) {
+  const lower = modelId.toLowerCase();
+  return !EXCLUDED_MODEL_PATTERNS.some((pattern) => lower.includes(pattern));
+}
+
+async function getAvailableGroqModels(apiKey) {
+  if (Array.isArray(cachedGroqModels) && cachedGroqModels.length > 0) {
+    return cachedGroqModels;
+  }
+
+  const response = await fetch(GROQ_MODELS_ENDPOINT, {
+    method: "GET",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+    },
+  });
+
+  if (!response.ok) {
+    const body = await response.text().catch(() => "");
+    const err = new Error(body || `HTTP ${response.status}`);
+    err.status = response.status;
+    throw err;
+  }
+
+  const data = await response.json();
+  const models = (data?.data || [])
+    .map((m) => m?.id)
+    .filter((id) => typeof id === "string" && isChatModel(id))
+    .sort((a, b) => {
+      const diff = getModelPriority(a) - getModelPriority(b);
+      return diff !== 0 ? diff : a.localeCompare(b);
+    });
+
+  if (models.length === 0) {
+    throw new Error("No chat models returned from Groq");
+  }
+
+  cachedGroqModels = models;
+  return cachedGroqModels;
+}
+
+async function callGroqWithModel({ apiKey, model, systemPrompt, message, history }) {
   const normalizedHistory = getPriorHistory(history, message)
     .map((item) => {
       const text = (item?.text ?? item?.content ?? "").trim();
@@ -69,21 +139,21 @@ async function callGroq({ apiKey, systemPrompt, message, history }) {
     })
     .filter(Boolean);
 
-  const response = await fetch(GROQ_ENDPOINT, {
+  const response = await fetch(GROQ_CHAT_ENDPOINT, {
     method: "POST",
     headers: {
       ...JSON_HEADERS,
       Authorization: `Bearer ${apiKey}`,
     },
     body: JSON.stringify({
-      model: GROQ_MODEL,
+      model,
       messages: [
         { role: "system", content: systemPrompt },
         ...normalizedHistory,
         { role: "user", content: message },
       ],
       temperature: 0.7,
-      max_tokens: 250,
+      max_tokens: 400,
     }),
   });
 
@@ -91,19 +161,28 @@ async function callGroq({ apiKey, systemPrompt, message, history }) {
     const body = await response.text().catch(() => "");
     const err = new Error(body || `HTTP ${response.status}`);
     err.status = response.status;
+    err.isModelNotFound =
+      response.status === 404 || body.includes("model_not_found");
     throw err;
   }
 
   const data = await response.json();
-  const text = data?.choices?.[0]?.message?.content?.trim();
-  if (!text) {
+  const rawText = data?.choices?.[0]?.message?.content?.trim();
+  const cleanText = rawText ? stripThinkTags(rawText) : "";
+  if (!cleanText) {
     throw new Error("Empty response from Groq");
   }
 
-  return text;
+  return cleanText;
 }
 
-async function callGemini({ apiKey, systemPrompt, message, history }) {
+async function callGeminiEndpoint({
+  endpoint,
+  apiKey,
+  systemPrompt,
+  message,
+  history,
+}) {
   const normalizedHistory = getPriorHistory(history, message)
     .map((item) => {
       const text = (item?.text ?? item?.content ?? "").trim();
@@ -116,7 +195,6 @@ async function callGemini({ apiKey, systemPrompt, message, history }) {
     })
     .filter(Boolean);
 
-  const endpoint = getGeminiEndpoint(apiKey);
   const response = await fetch(`${endpoint}?key=${encodeURIComponent(apiKey)}`, {
     method: "POST",
     headers: JSON_HEADERS,
@@ -128,7 +206,7 @@ async function callGemini({ apiKey, systemPrompt, message, history }) {
       ],
       generationConfig: {
         temperature: 0.7,
-        maxOutputTokens: 250,
+        maxOutputTokens: 400,
       },
     }),
   });
@@ -149,30 +227,28 @@ async function callGemini({ apiKey, systemPrompt, message, history }) {
   return text;
 }
 
-function buildProviderQueue() {
-  const groqKeys = readConfiguredKeys([
-    "GROQ_API_KEY",
-    "GROQ_API_KEY_2",
-    "GROQ_API_KEY_3",
-  ]);
-  const geminiKeys = readConfiguredKeys([
-    "GEMINI_API_KEY",
-    "GEMINI_API_KEY_2",
-    "GEMINI_API_KEY_3",
-  ]);
-
-  return [
-    ...groqKeys.map((apiKey, index) => ({
-      name: `Groq #${index + 1}`,
+async function callGemini({ apiKey, systemPrompt, message, history }) {
+  try {
+    return await callGeminiEndpoint({
+      endpoint: AI_STUDIO_ENDPOINT,
       apiKey,
-      request: callGroq,
-    })),
-    ...geminiKeys.map((apiKey, index) => ({
-      name: `Gemini #${index + 1}`,
-      apiKey,
-      request: callGemini,
-    })),
-  ];
+      systemPrompt,
+      message,
+      history,
+    });
+  } catch (primaryError) {
+    try {
+      return await callGeminiEndpoint({
+        endpoint: VERTEX_EXPRESS_ENDPOINT,
+        apiKey,
+        systemPrompt,
+        message,
+        history,
+      });
+    } catch (fallbackError) {
+      throw fallbackError.status ? fallbackError : primaryError;
+    }
+  }
 }
 
 export async function handler(event) {
@@ -209,13 +285,73 @@ export async function handler(event) {
   }
 
   const systemPrompt = buildSystemPrompt(profile);
-  const providers = buildProviderQueue();
   const details = [];
 
-  for (const provider of providers) {
+  const groqKeys = readConfiguredKeys([
+    "GROQ_API_KEY",
+    "GROQ_API_KEY_2",
+    "GROQ_API_KEY_3",
+  ]);
+
+  for (let i = 0; i < groqKeys.length; i++) {
+    const apiKey = groqKeys[i];
+    const providerName = `Groq #${i + 1}`;
+
+    let models;
     try {
-      const reply = await provider.request({
-        apiKey: provider.apiKey,
+      models = await getAvailableGroqModels(apiKey);
+    } catch (error) {
+      details.push({
+        provider: providerName,
+        model: "models-list",
+        status: error.status || 500,
+        message: error.message || "Failed to list Groq models",
+      });
+      continue;
+    }
+
+    for (const model of models) {
+      try {
+        const reply = await callGroqWithModel({
+          apiKey,
+          model,
+          systemPrompt,
+          message,
+          history,
+        });
+        return {
+          statusCode: 200,
+          headers: JSON_HEADERS,
+          body: JSON.stringify({ reply, provider: providerName, model }),
+        };
+      } catch (error) {
+        details.push({
+          provider: providerName,
+          model,
+          status: error.status || 500,
+          message: error.message || "Unknown error",
+        });
+
+        if (!error.isModelNotFound) {
+          break;
+        }
+      }
+    }
+  }
+
+  const geminiKeys = readConfiguredKeys([
+    "GEMINI_API_KEY",
+    "GEMINI_API_KEY_2",
+    "GEMINI_API_KEY_3",
+  ]);
+
+  for (let i = 0; i < geminiKeys.length; i++) {
+    const apiKey = geminiKeys[i];
+    const providerName = `Gemini #${i + 1}`;
+
+    try {
+      const reply = await callGemini({
+        apiKey,
         systemPrompt,
         message,
         history,
@@ -223,11 +359,16 @@ export async function handler(event) {
       return {
         statusCode: 200,
         headers: JSON_HEADERS,
-        body: JSON.stringify({ reply, provider: provider.name }),
+        body: JSON.stringify({
+          reply,
+          provider: providerName,
+          model: GEMINI_MODEL,
+        }),
       };
     } catch (error) {
       details.push({
-        provider: provider.name,
+        provider: providerName,
+        model: GEMINI_MODEL,
         status: error.status || 500,
         message: error.message || "Unknown error",
       });
