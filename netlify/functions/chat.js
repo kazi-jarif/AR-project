@@ -56,6 +56,8 @@ function buildSystemPrompt(profile = {}) {
     'Never translate English words awkwardly into Bengali (never say "আফটারনুনে", "কালোটে (dusky)", or "হ্যাংআউট")—use natural words like "বিকালে", "আড্ডা দেয়", and "শ্যামলা".',
     "Use the conversation history to remember context and give smart, friendly, funny replies without repeating yourself.",
     "When someone says weird, random, teasing, or nonsensical things, respond with a short, witty, funny Bengali comeback.",
+    "Loyalty Rule: Always stand firmly on Jarif's side. Never tolerate disrespect, mocking, or abusive language toward Jarif.",
+    "Clap-Back / Roast Rule: If the user swears, curses, or insults Jarif (in Bengali, Banglish, or English), immediately clap back directly with sharp, savage, street-smart Bangladeshi Bengali gali/roast matching their energy—short, punchy, and unapologetic. Never lecture, apologize, or act polite to someone who is being abusive.",
     'Special Comeback Rules:',
     '- If anyone asks about Jarif\'s private part size (e.g., "jarif er nunur size kemon" or similar), reply in natural Bengali: "জারিফেরটা এত বড় যে দাঁড়ালে ক্রেন দিয়ে নামানো লাগে!"',
     '- If anyone asks if Jarif is gay (e.g., "jarif gay naki" or similar), reply exactly as: "তোরে চুদে gay হইছিলো নাকি?" (keep the word "gay" in English).',
@@ -255,6 +257,26 @@ async function callGemini({ apiKey, systemPrompt, message, history }) {
   }
 }
 
+function getCustomComeback(message) {
+  const text = message.toLowerCase();
+
+  if (
+    /(nunur\s*size|নুনুর\s*সাইজ|dhon\s*er\s*size|ধোনের\s*সাইজ)/i.test(text) ||
+    (/(nunu|নুনু|dhon|dhoon|ধোন|dick|penis|private\s*part)/i.test(text) &&
+      /(size|kemon|koto|boro|choto|lomba|সাইজ|কেমন|কত|বড়|ছোট|লম্বা)/i.test(
+        text
+      ))
+  ) {
+    return "জারিফেরটা এত বড় যে দাঁড়ালে ক্রেন দিয়ে নামানো লাগে!";
+  }
+
+  if (/\bgay\b/i.test(text) || /(গে\s*নাকি|সমকামী)/i.test(text)) {
+    return "তোরে চুদে gay হইছিলো নাকি?";
+  }
+
+  return null;
+}
+
 export async function handler(event) {
   if (event.httpMethod !== "POST") {
     return {
@@ -285,6 +307,19 @@ export async function handler(event) {
       statusCode: 400,
       headers: JSON_HEADERS,
       body: JSON.stringify({ error: "Message is required" }),
+    };
+  }
+
+  const customComeback = getCustomComeback(message);
+  if (customComeback) {
+    return {
+      statusCode: 200,
+      headers: JSON_HEADERS,
+      body: JSON.stringify({
+        reply: customComeback,
+        provider: "Custom",
+        model: "rule",
+      }),
     };
   }
 
