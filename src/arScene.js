@@ -9,6 +9,8 @@ const PHOTO_SOURCES = [
 const BASE_FOV = 48;
 const BASE_CAMERA_Z = 4.6;
 const TARGET_HALF_WIDTH = 1.65;
+const GYRO_MAX_DEGREES = 25;
+const PARTICLE_COUNT = 54;
 
 let activeTalking = false;
 let targetGalleryVisible = true;
@@ -67,6 +69,109 @@ function createPlaceholderTexture(label) {
   return texture;
 }
 
+function createSheenTexture() {
+  const canvas = document.createElement("canvas");
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext("2d");
+
+  const grad = ctx.createLinearGradient(0, 0, 256, 256);
+  grad.addColorStop(0, "rgba(250, 249, 246, 0)");
+  grad.addColorStop(0.38, "rgba(250, 249, 246, 0)");
+  grad.addColorStop(0.5, "rgba(255, 255, 255, 0.55)");
+  grad.addColorStop(0.56, "rgba(220, 240, 255, 0.25)");
+  grad.addColorStop(0.68, "rgba(250, 249, 246, 0)");
+  grad.addColorStop(1, "rgba(250, 249, 246, 0)");
+
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 256, 256);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.wrapS = THREE.ClampToEdgeWrapping;
+  texture.wrapT = THREE.ClampToEdgeWrapping;
+  return texture;
+}
+
+function createParticleTexture() {
+  const canvas = document.createElement("canvas");
+  canvas.width = 64;
+  canvas.height = 64;
+  const ctx = canvas.getContext("2d");
+
+  const grad = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grad.addColorStop(0, "rgba(255, 255, 252, 1)");
+  grad.addColorStop(0.35, "rgba(250, 249, 246, 0.55)");
+  grad.addColorStop(1, "rgba(250, 249, 246, 0)");
+
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 64, 64);
+
+  return new THREE.CanvasTexture(canvas);
+}
+
+function createDepthParticles() {
+  const positions = new Float32Array(PARTICLE_COUNT * 3);
+  const basePositions = new Float32Array(PARTICLE_COUNT * 3);
+  const phases = new Float32Array(PARTICLE_COUNT);
+  const speeds = new Float32Array(PARTICLE_COUNT);
+
+  for (let i = 0; i < PARTICLE_COUNT; i++) {
+    const x = (Math.random() - 0.5) * 5.8;
+    const y = (Math.random() - 0.5) * 5.4;
+    const z = -2.2 + Math.random() * 4.1;
+
+    basePositions[i * 3] = x;
+    basePositions[i * 3 + 1] = y;
+    basePositions[i * 3 + 2] = z;
+
+    positions[i * 3] = x;
+    positions[i * 3 + 1] = y;
+    positions[i * 3 + 2] = z;
+
+    phases[i] = Math.random() * Math.PI * 2;
+    speeds[i] = 0.25 + Math.random() * 0.45;
+  }
+
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+
+  const material = new THREE.PointsMaterial({
+    map: createParticleTexture(),
+    color: 0xfaf9f6,
+    size: 0.14,
+    transparent: true,
+    opacity: 0.44,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    sizeAttenuation: true,
+  });
+
+  const points = new THREE.Points(geometry, material);
+
+  function update(elapsed, parallaxX, parallaxY) {
+    const attr = geometry.getAttribute("position");
+    const arr = attr.array;
+
+    for (let i = 0; i < PARTICLE_COUNT; i++) {
+      const i3 = i * 3;
+      const phase = phases[i];
+      const speed = speeds[i];
+
+      arr[i3] =
+        basePositions[i3] + Math.sin(elapsed * speed + phase) * 0.12;
+      arr[i3 + 1] =
+        basePositions[i3 + 1] +
+        Math.cos(elapsed * speed * 0.8 + phase) * 0.15;
+    }
+
+    attr.needsUpdate = true;
+    points.rotation.y = parallaxX * 0.14;
+    points.rotation.x = -parallaxY * 0.09;
+  }
+
+  return { points, update };
+}
+
 function createPhotoGallery() {
   const group = new THREE.Group();
   group.position.set(0, 0.82, 0);
@@ -77,12 +182,13 @@ function createPhotoGallery() {
   const cardAspect = cardWidth / cardHeight;
 
   const arcLayout = [
-    { x: -0.9, y: -0.04, z: 0.16, rotY: 0.24 },
-    { x: 0, y: 0.06, z: 0, rotY: 0 },
-    { x: 0.9, y: -0.04, z: 0.16, rotY: -0.24 },
+    { x: -0.92, y: -0.05, z: -0.22, rotY: 0.28 },
+    { x: 0, y: 0.06, z: 0.22, rotY: 0 },
+    { x: 0.92, y: -0.05, z: -0.22, rotY: -0.28 },
   ];
 
   const fadeMaterials = [];
+  const baseSheenTexture = createSheenTexture();
 
   const cards = PHOTO_SOURCES.map((source, index) => {
     const cardGroup = new THREE.Group();
@@ -119,10 +225,25 @@ function createPhotoGallery() {
     );
     photoMesh.position.z = 0.012;
 
+    const sheenTexture = baseSheenTexture.clone();
+    sheenTexture.needsUpdate = true;
+    const sheenMaterial = new THREE.MeshBasicMaterial({
+      map: sheenTexture,
+      transparent: true,
+      opacity: 0.22,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const sheenMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(cardWidth, cardHeight),
+      sheenMaterial
+    );
+    sheenMesh.position.z = 0.016;
+
     const frameMaterial = new THREE.MeshStandardMaterial({
       color: 0xf5f5f0,
-      roughness: 0.35,
-      metalness: 0.1,
+      roughness: 0.3,
+      metalness: 0.16,
       emissive: 0xfaf9f6,
       emissiveIntensity: 0.14,
       transparent: true,
@@ -147,16 +268,22 @@ function createPhotoGallery() {
 
     fadeMaterials.push(
       { material: photoMaterial, maxOpacity: 1 },
+      { material: sheenMaterial, maxOpacity: 0.22 },
       { material: frameMaterial, maxOpacity: 1 },
       { material: borderMaterial, maxOpacity: 0.9 }
     );
 
-    cardGroup.add(frameMesh, photoMesh, borderGlow);
+    cardGroup.add(frameMesh, photoMesh, sheenMesh, borderGlow);
     group.add(cardGroup);
 
     return {
       mesh: cardGroup,
+      sheenTexture,
+      sheenMaterial,
+      frameMaterial,
+      baseX: layout.x,
       baseY: layout.y,
+      baseZ: layout.z,
       baseRotY: layout.rotY,
       phase: index * 1.45,
     };
@@ -164,7 +291,7 @@ function createPhotoGallery() {
 
   let visibilityBlend = 1;
 
-  function update(elapsed, delta) {
+  function update(elapsed, delta, parallaxX, parallaxY) {
     const target = targetGalleryVisible ? 1 : 0;
     visibilityBlend += (target - visibilityBlend) * Math.min(1, delta * 8);
 
@@ -176,12 +303,25 @@ function createPhotoGallery() {
       item.material.opacity = item.maxOpacity * visibilityBlend;
     }
 
+    const tiltMagnitude = Math.min(1, Math.hypot(parallaxX, parallaxY));
+
     for (const card of cards) {
       card.mesh.position.y =
         card.baseY + Math.sin(elapsed * 1.35 + card.phase) * 0.05;
       card.mesh.rotation.y =
-        card.baseRotY + Math.sin(elapsed * 0.8 + card.phase) * 0.035;
-      card.mesh.rotation.x = Math.cos(elapsed * 1.05 + card.phase) * 0.025;
+        card.baseRotY +
+        Math.sin(elapsed * 0.8 + card.phase) * 0.035 +
+        parallaxX * 0.08;
+      card.mesh.rotation.x =
+        Math.cos(elapsed * 1.05 + card.phase) * 0.025 - parallaxY * 0.055;
+
+      card.sheenTexture.offset.set(
+        THREE.MathUtils.clamp(parallaxX * 0.45 + card.baseX * 0.12, -0.55, 0.55),
+        THREE.MathUtils.clamp(-parallaxY * 0.35, -0.45, 0.45)
+      );
+      card.sheenMaterial.opacity =
+        (0.14 + tiltMagnitude * 0.22) * visibilityBlend;
+      card.frameMaterial.emissiveIntensity = 0.12 + tiltMagnitude * 0.14;
     }
   }
 
@@ -193,16 +333,16 @@ function createProceduralAvatar() {
 
   const offWhiteShell = new THREE.MeshStandardMaterial({
     color: 0xfaf9f6,
-    roughness: 0.28,
-    metalness: 0.08,
+    roughness: 0.25,
+    metalness: 0.12,
     emissive: 0xf5f5f0,
     emissiveIntensity: 0.08,
   });
 
   const visorMaterial = new THREE.MeshStandardMaterial({
     color: 0x161820,
-    roughness: 0.18,
-    metalness: 0.35,
+    roughness: 0.16,
+    metalness: 0.45,
   });
 
   const eyeMaterial = new THREE.MeshStandardMaterial({
@@ -298,7 +438,7 @@ function createProceduralAvatar() {
     tapBounce = 1;
   }
 
-  function update(elapsed, isTalking, delta) {
+  function update(elapsed, isTalking, delta, tiltX = 0, tiltY = 0) {
     const targetBlend = isTalking ? 1 : 0;
     talkingBlend += (targetBlend - talkingBlend) * Math.min(1, delta * 8);
 
@@ -313,9 +453,12 @@ function createProceduralAvatar() {
     group.position.y = idleFloat + talkBounce + bounceArc * 0.14;
     group.scale.setScalar(1 + bounceArc * 0.08);
 
-    group.rotation.y = Math.sin(elapsed * 0.8) * 0.18 - 0.16;
-    group.rotation.z = Math.sin(elapsed * 4.5) * 0.05 * talkingBlend;
-    group.rotation.x = Math.sin(elapsed * 8) * 0.05 * talkingBlend;
+    group.rotation.y =
+      Math.sin(elapsed * 0.8) * 0.16 - 0.16 + tiltX * 0.28;
+    group.rotation.z =
+      Math.sin(elapsed * 4.5) * 0.05 * talkingBlend - tiltX * 0.12;
+    group.rotation.x =
+      Math.sin(elapsed * 8) * 0.05 * talkingBlend + tiltY * 0.16;
 
     leftHand.position.y = -0.16 + Math.sin(elapsed * 2.8) * 0.035;
     rightHand.position.y =
@@ -334,6 +477,113 @@ function createProceduralAvatar() {
   }
 
   return { group, update, triggerBounce };
+}
+
+function createSpatialInputController() {
+  let hasGyro = false;
+  let baseBeta = null;
+  let baseGamma = null;
+  let permissionRequested = false;
+  let gyroListening = false;
+  let pointerActive = false;
+  let lastPointerTime = 0;
+
+  const target = { x: 0, y: 0 };
+
+  function handleDeviceOrientation(event) {
+    if (typeof event.beta !== "number" || typeof event.gamma !== "number") {
+      return;
+    }
+
+    if (baseBeta === null || baseGamma === null) {
+      baseBeta = event.beta;
+      baseGamma = event.gamma;
+    }
+
+    const deltaGamma = event.gamma - baseGamma;
+    const deltaBeta = event.beta - baseBeta;
+
+    target.x = THREE.MathUtils.clamp(deltaGamma / GYRO_MAX_DEGREES, -1, 1);
+    target.y = THREE.MathUtils.clamp(deltaBeta / GYRO_MAX_DEGREES, -1, 1);
+    hasGyro = true;
+  }
+
+  function startGyroListener() {
+    if (gyroListening || typeof window === "undefined") return;
+    window.addEventListener("deviceorientation", handleDeviceOrientation, {
+      passive: true,
+    });
+    gyroListening = true;
+  }
+
+  function requestPermissionIfNeeded() {
+    if (permissionRequested) return;
+    permissionRequested = true;
+
+    if (
+      typeof DeviceOrientationEvent !== "undefined" &&
+      typeof DeviceOrientationEvent.requestPermission === "function"
+    ) {
+      DeviceOrientationEvent.requestPermission()
+        .then((state) => {
+          if (state === "granted") {
+            startGyroListener();
+          }
+        })
+        .catch(() => {
+          // Silently fall back to pointer/ambient sway
+        });
+    } else {
+      startGyroListener();
+    }
+  }
+
+  if (
+    typeof DeviceOrientationEvent !== "undefined" &&
+    typeof DeviceOrientationEvent.requestPermission !== "function"
+  ) {
+    startGyroListener();
+  }
+
+  function setPointer(clientX, clientY) {
+    pointerActive = true;
+    lastPointerTime = performance.now();
+    if (hasGyro) return;
+
+    const nx = (clientX / Math.max(window.innerWidth, 1)) * 2 - 1;
+    const ny = (clientY / Math.max(window.innerHeight, 1)) * 2 - 1;
+    target.x = THREE.MathUtils.clamp(nx, -1, 1);
+    target.y = THREE.MathUtils.clamp(ny, -1, 1);
+  }
+
+  function clearPointer() {
+    pointerActive = false;
+  }
+
+  function updateFallback(elapsed) {
+    if (hasGyro) return;
+    const idleMs = performance.now() - lastPointerTime;
+    if (!pointerActive && idleMs > 2400) {
+      target.x = Math.sin(elapsed * 0.55) * 0.28;
+      target.y = Math.cos(elapsed * 0.42) * 0.18;
+    }
+  }
+
+  function dispose() {
+    if (gyroListening) {
+      window.removeEventListener("deviceorientation", handleDeviceOrientation);
+      gyroListening = false;
+    }
+  }
+
+  return {
+    target,
+    requestPermissionIfNeeded,
+    setPointer,
+    clearPointer,
+    updateFallback,
+    dispose,
+  };
 }
 
 export function initARScene(container, { onAvatarTap } = {}) {
@@ -357,21 +607,29 @@ export function initARScene(container, { onAvatarTap } = {}) {
   renderer.domElement.className = "ar-canvas";
   container.appendChild(renderer.domElement);
 
-  const ambientLight = new THREE.AmbientLight(0xfaf9f6, 1.05);
-  const keyLight = new THREE.DirectionalLight(0xffffff, 1.35);
+  const ambientLight = new THREE.AmbientLight(0xfaf9f6, 1.0);
+  const keyLight = new THREE.DirectionalLight(0xffffff, 1.25);
   keyLight.position.set(-2, 3, 4);
-  const accentLight = new THREE.PointLight(0xf5f5f0, 1.5, 10);
-  accentLight.position.set(1.4, -0.4, 2.2);
-  scene.add(ambientLight, keyLight, accentLight);
+  const glidingLight = new THREE.PointLight(0xfaf9f6, 2.1, 12);
+  glidingLight.position.set(0, 0.9, 2.8);
+  const rimLight = new THREE.PointLight(0xdceeff, 0.9, 10);
+  rimLight.position.set(-1.8, -0.6, 2.0);
+  scene.add(ambientLight, keyLight, glidingLight, rimLight);
 
   const sceneRoot = new THREE.Group();
   scene.add(sceneRoot);
+
+  const particles = createDepthParticles();
+  scene.add(particles.points);
 
   const gallery = createPhotoGallery();
   sceneRoot.add(gallery.group);
 
   const avatarAnchor = new THREE.Group();
-  avatarAnchor.position.set(0.88, -0.82, 0.35);
+  const AVATAR_BASE_X = 0.88;
+  const AVATAR_BASE_Y = -0.82;
+  const AVATAR_BASE_Z = 0.62;
+  avatarAnchor.position.set(AVATAR_BASE_X, AVATAR_BASE_Y, AVATAR_BASE_Z);
   sceneRoot.add(avatarAnchor);
 
   const proceduralAvatar = createProceduralAvatar();
@@ -388,25 +646,26 @@ export function initARScene(container, { onAvatarTap } = {}) {
     avatarAnchor.add(currentAvatarObject);
   }
 
+  const spatialInput = createSpatialInputController();
   const raycaster = new THREE.Raycaster();
   const pointerNdc = new THREE.Vector2();
-  const pointerTarget = { x: 0, y: 0 };
-  const pointerCurrent = { x: 0, y: 0 };
   const pointerDownPos = { x: 0, y: 0 };
   let isDragging = false;
+  let baseCameraZ = BASE_CAMERA_Z;
 
-  function updatePointer(clientX, clientY) {
-    const nx = (clientX / Math.max(window.innerWidth, 1)) * 2 - 1;
-    const ny = (clientY / Math.max(window.innerHeight, 1)) * 2 - 1;
-    pointerTarget.x = THREE.MathUtils.clamp(nx, -1, 1);
-    pointerTarget.y = THREE.MathUtils.clamp(ny, -1, 1);
+  const smooth = { x: 0, y: 0 };
+  const robotInertia = { x: 0, y: 0 };
+
+  function handleFirstGesture() {
+    spatialInput.requestPermissionIfNeeded();
   }
 
   function handlePointerDown(event) {
     isDragging = true;
     pointerDownPos.x = event.clientX;
     pointerDownPos.y = event.clientY;
-    updatePointer(event.clientX, event.clientY);
+    spatialInput.requestPermissionIfNeeded();
+    spatialInput.setPointer(event.clientX, event.clientY);
   }
 
   function hitTestAvatar(clientX, clientY) {
@@ -420,7 +679,7 @@ export function initARScene(container, { onAvatarTap } = {}) {
 
   function handlePointerMove(event) {
     if (event.pointerType === "mouse" || isDragging) {
-      updatePointer(event.clientX, event.clientY);
+      spatialInput.setPointer(event.clientX, event.clientY);
     }
     if (event.pointerType === "mouse") {
       renderer.domElement.style.cursor = hitTestAvatar(
@@ -443,8 +702,7 @@ export function initARScene(container, { onAvatarTap } = {}) {
     }
 
     isDragging = false;
-    pointerTarget.x = 0;
-    pointerTarget.y = 0;
+    spatialInput.clearPointer();
   }
 
   function handleResize() {
@@ -456,7 +714,8 @@ export function initARScene(container, { onAvatarTap } = {}) {
     const minDistanceForWidth =
       TARGET_HALF_WIDTH /
       (Math.tan(THREE.MathUtils.degToRad(BASE_FOV / 2)) * aspect);
-    camera.position.z = Math.max(BASE_CAMERA_Z, minDistanceForWidth);
+    baseCameraZ = Math.max(BASE_CAMERA_Z, minDistanceForWidth);
+    camera.position.z = baseCameraZ;
     camera.updateProjectionMatrix();
 
     renderer.setSize(width, height);
@@ -466,6 +725,8 @@ export function initARScene(container, { onAvatarTap } = {}) {
   handleResize();
 
   window.addEventListener("resize", handleResize);
+  document.addEventListener("pointerdown", handleFirstGesture, { once: true });
+  document.addEventListener("touchstart", handleFirstGesture, { once: true });
   renderer.domElement.addEventListener("pointerdown", handlePointerDown);
   window.addEventListener("pointermove", handlePointerMove);
   window.addEventListener("pointerup", handlePointerUp);
@@ -479,19 +740,40 @@ export function initARScene(container, { onAvatarTap } = {}) {
     const delta = Math.min(clock.getDelta(), 0.1);
     const elapsed = clock.elapsedTime;
 
-    const damping = Math.min(1, delta * 6);
-    pointerCurrent.x += (pointerTarget.x - pointerCurrent.x) * damping;
-    pointerCurrent.y += (pointerTarget.y - pointerCurrent.y) * damping;
+    spatialInput.updateFallback(elapsed);
 
-    sceneRoot.rotation.y = pointerCurrent.x * 0.18;
-    sceneRoot.rotation.x = -pointerCurrent.y * 0.11;
+    const smoothFactor = 1 - Math.exp(-delta * 6.5);
+    smooth.x += (spatialInput.target.x - smooth.x) * smoothFactor;
+    smooth.y += (spatialInput.target.y - smooth.y) * smoothFactor;
 
-    gallery.update(elapsed, delta);
+    const inertiaFactor = 1 - Math.exp(-delta * 4.5);
+    robotInertia.x += (smooth.x - robotInertia.x) * inertiaFactor;
+    robotInertia.y += (smooth.y - robotInertia.y) * inertiaFactor;
+
+    camera.position.x = smooth.x * 0.48;
+    camera.position.y = -smooth.y * 0.28;
+    camera.position.z = baseCameraZ;
+    camera.lookAt(0, 0, 0);
+
+    glidingLight.position.set(smooth.x * 2.6, 0.9 - smooth.y * 1.8, 2.8);
+
+    avatarAnchor.position.x = AVATAR_BASE_X + robotInertia.x * 0.14;
+    avatarAnchor.position.y = AVATAR_BASE_Y - robotInertia.y * 0.09;
+    avatarAnchor.position.z = AVATAR_BASE_Z;
+
+    particles.update(elapsed, smooth.x, smooth.y);
+    gallery.update(elapsed, delta, smooth.x, smooth.y);
 
     if (customAvatarUpdater) {
       customAvatarUpdater(elapsed, activeTalking, delta);
     } else if (currentAvatarObject === proceduralAvatar.group) {
-      proceduralAvatar.update(elapsed, activeTalking, delta);
+      proceduralAvatar.update(
+        elapsed,
+        activeTalking,
+        delta,
+        robotInertia.x,
+        robotInertia.y
+      );
     }
 
     renderer.render(scene, camera);
@@ -501,7 +783,10 @@ export function initARScene(container, { onAvatarTap } = {}) {
 
   function dispose() {
     cancelAnimationFrame(animationFrameId);
+    spatialInput.dispose();
     window.removeEventListener("resize", handleResize);
+    document.removeEventListener("pointerdown", handleFirstGesture);
+    document.removeEventListener("touchstart", handleFirstGesture);
     renderer.domElement.removeEventListener("pointerdown", handlePointerDown);
     window.removeEventListener("pointermove", handlePointerMove);
     window.removeEventListener("pointerup", handlePointerUp);
